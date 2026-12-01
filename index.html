@@ -85,7 +85,10 @@
         <div class="stat"><span class="v" id="sSetup">—</span><span class="k">建立連線耗時</span></div>
         <div class="stat"><span class="v" id="sBytes">—</span><span class="k">累計傳輸量</span></div>
       </div>
-      <div class="chart-wrap"><canvas id="chart" aria-label="速度與延遲曲線"></canvas></div>
+      <div class="charts">
+        <figure><figcaption>即時速度（Mbps）</figcaption><div class="chart-wrap"><canvas id="chartRate" aria-label="即時速度曲線"></canvas></div></figure>
+        <figure><figcaption>往返延遲 RTT（ms）</figcaption><div class="chart-wrap"><canvas id="chartRtt" aria-label="往返延遲曲線"></canvas></div></figure>
+      </div>
       <p class="muted small" id="candDetail"></p>
 
       <h3>傳輸紀錄</h3>

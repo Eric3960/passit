@@ -195,32 +195,32 @@
     pushChart(rate, rtt);
   }
 
-  function initChart() {
-    if (state.chart) { state.chart.destroy(); state.chart = null; }
-    state.chart = new Chart($("chart"), {
+  function lineChart(canvas, color, fill) {
+    return new Chart(canvas, {
       type: "line",
-      data: { labels: [], datasets: [
-        { label: "速度 (Mbps)", data: [], borderColor: "#0f766e", backgroundColor: "rgba(20,184,166,.12)", fill: true, tension: .3, pointRadius: 0, yAxisID: "y" },
-        { label: "RTT (ms)", data: [], borderColor: "#d97706", borderDash: [5, 4], tension: .3, pointRadius: 0, yAxisID: "y1" },
-      ] },
+      data: { labels: [], datasets: [{ data: [], borderColor: color, borderWidth: 2, backgroundColor: fill, fill: !!fill, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }] },
       options: {
         animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
         scales: {
-          x: { ticks: { maxTicksLimit: 6, color: "#5d6f78" }, grid: { display: false } },
-          y: { beginAtZero: true, position: "left", title: { display: true, text: "Mbps", color: "#5d6f78" }, ticks: { color: "#5d6f78" }, grid: { color: "#e8eeec" } },
-          y1: { beginAtZero: true, position: "right", title: { display: true, text: "ms", color: "#5d6f78" }, ticks: { color: "#5d6f78" }, grid: { display: false } },
+          x: { ticks: { maxTicksLimit: 5, color: "#5d6f78" }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: "#5d6f78", maxTicksLimit: 5 }, grid: { color: "#e8eeec" } },
         },
-        plugins: { legend: { labels: { boxWidth: 12, color: "#14232b" } } },
+        plugins: { legend: { display: false } },
       },
     });
   }
+  function initChart() {
+    if (state.chart) state.chart.forEach((c) => c.destroy());
+    state.chart = [lineChart($("chartRate"), "#0D9488", "rgba(13,148,136,.12)"), lineChart($("chartRtt"), "#D97706", null)];
+  }
   function pushChart(rate, rtt) {
-    const c = state.chart; if (!c) return;
-    c.data.labels.push(clock());
-    c.data.datasets[0].data.push(+rate.toFixed(2));
-    c.data.datasets[1].data.push(rtt != null ? +rtt.toFixed(0) : null);
-    if (c.data.labels.length > 60) { c.data.labels.shift(); c.data.datasets.forEach((d) => d.data.shift()); }
-    c.update();
+    if (!state.chart) return;
+    const t = clock();
+    [[state.chart[0], +rate.toFixed(2)], [state.chart[1], rtt != null ? +rtt.toFixed(0) : null]].forEach(([c, v]) => {
+      c.data.labels.push(t); c.data.datasets[0].data.push(v);
+      if (c.data.labels.length > 60) { c.data.labels.shift(); c.data.datasets[0].data.shift(); }
+      c.update();
+    });
   }
 
   /* ---------- 傳送 ---------- */
