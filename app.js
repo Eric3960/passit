@@ -118,6 +118,8 @@
     conn.on("open", () => {
       clearTimeout(state.connectTimer);
       state.setupMs = Math.round(now() - state.connectStart);
+      state.iceEvents.push({ t: clock(), e: `連線建立（對方 ${conn.peer.replace(PREFIX, "")}），耗時 ${state.setupMs} ms` });
+      state.loggedPath = "";
       state.dc = conn.dataChannel;
       state.dc.binaryType = "arraybuffer";
       state.dc.bufferedAmountLowThreshold = LOW_WATER;
@@ -168,8 +170,10 @@
     let path, kind;
     if (lt === "relay" || rt === "relay") { path = "TURN 中繼"; kind = "relay"; }
     else if (lt === "host" && rt === "host") { path = "區網直連"; kind = "direct"; }
-    else { path = "P2P 直連（NAT 穿越）"; kind = "direct"; }
+    else if (lt === "srflx" || rt === "srflx") { path = "P2P 直連（NAT 穿越）"; kind = "direct"; }
+    else { path = "P2P 直連"; kind = "direct"; } // prflx：可能是同網段（mDNS 隱藏位址）或穿越 NAT，無法單憑類型判斷
     state.path = path; state.pathKind = kind;
+    if (state.loggedPath !== `${lt}/${rt}`) { state.loggedPath = `${lt}/${rt}`; state.iceEvents.push({ t: clock(), e: `連線路徑：${path}（本機 ${lt} / 對方 ${rt}，${(local.protocol || "").toUpperCase()}）` }); }
 
     const t = now();
     const bytes = (pair.bytesSent || 0) + (pair.bytesReceived || 0);
@@ -187,7 +191,7 @@
     $("sBytes").textContent = fmtBytes(bytes);
     $("candDetail").textContent = `本機候選：${lt || "?"}（${local.networkType || local.protocol || ""}）　對方候選：${rt || "?"}　${forceRelay ? "｜已開啟強制中繼" : ""}`;
 
-    state.samples.push({ t: clock(), path, rttMs: rtt != null ? +rtt.toFixed(1) : "", mbps: +rate.toFixed(3), bytes });
+    state.samples.push({ time: clock(), path, cand: `${lt || "?"}/${rt || "?"}`, rttMs: rtt != null ? +rtt.toFixed(1) : "", mbps: +rate.toFixed(3), bytes });
     pushChart(rate, rtt);
   }
 
@@ -366,12 +370,11 @@
 
   function downloadCSV() {
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = ["# 傳輸紀錄", "time,direction,item,bytes,ms,mbps,path,forced_relay"];
+    const lines = [`# 隨手傳 PassIt 實驗紀錄　匯出時間 ${new Date().toLocaleString("zh-TW", { hour12: false })}　${navigator.userAgent}`, "", "# 傳輸紀錄", "time,direction,item,bytes,ms,mbps,path,forced_relay"];
     state.logs.forEach((r) => lines.push([r.time, r.dir, r.what, r.size, r.ms, r.mbps, r.path, r.relayForced].map(q).join(",")));
-    lines.push("", "# 每秒取樣", "time,path,rtt_ms,mbps,total_bytes");
-    state.samples.forEach((s) => lines.push([s.time, s.path, s.rttMs, s.mbps, s.bytes].map(q).join(",")));
+    lines.push("", "# 每秒取樣", "time,path,candidates(local/remote),rtt_ms,mbps,total_bytes");
+    state.samples.forEach((s) => lines.push([s.time, s.path, s.cand, s.rttMs, s.mbps, s.bytes].map(q).join(",")));
     lines.push("", "# 事件", "time,event");
-    lines.push([clock(), `建立連線耗時 ${state.setupMs} ms`].map(q).join(","));
     state.iceEvents.forEach((e) => lines.push([e.t, e.e].map(q).join(",")));
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
