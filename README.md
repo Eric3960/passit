@@ -38,7 +38,7 @@
 - [Chart.js](https://github.com/chartjs/Chart.js)（MIT）
 - [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)（MIT）
 
-授權條款放在 `vendor/` 資料夾。
+授權條款放在 `vendor/` 資料夾（qrcode-generator 的 MIT 授權寫在 `qrcode.js` 檔頭）。
 
 ---
 
