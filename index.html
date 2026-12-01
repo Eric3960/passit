@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隨手傳 PassIt｜免帳號跨網路傳檔</title>
+  <meta name="description" content="手機掃 QR code 就能把檔案傳到電腦。不用安裝、不用登入，不同網路也能傳。">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📨</text></svg>">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">📨</span> 隨手傳 <small>PassIt</small></div>
+    <label class="relay-toggle" title="實驗用：強制所有流量經過 TURN 中繼伺服器">
+      <input type="checkbox" id="forceRelay"> 強制中繼
+    </label>
+  </header>
+
+  <main>
+    <!-- 配對區 -->
+    <section id="pairing" class="card">
+      <div class="pair-grid">
+        <div class="pair-qr">
+          <div id="qr" class="qr" aria-label="配對 QR code"><span class="muted">產生中…</span></div>
+          <p class="muted small">用手機相機掃描，即可連到這台裝置</p>
+        </div>
+        <div class="pair-info">
+          <h1>手機掃一下，檔案就過來</h1>
+          <p class="lead">不用安裝、不用登入。手機用行動網路、電腦用學校網路也能傳。</p>
+          <div class="code-box">
+            <span class="muted small">這台裝置的代碼</span>
+            <div id="myCode" class="code">——————</div>
+          </div>
+          <form id="joinForm" class="join">
+            <input id="joinInput" inputmode="text" autocomplete="off" maxlength="6" placeholder="輸入對方 6 碼代碼" aria-label="對方代碼">
+            <button type="submit">連線</button>
+          </form>
+          <p id="pairStatus" class="status">正在連上配對伺服器…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 傳檔區 -->
+    <section id="transfer" class="card hidden">
+      <div class="conn-head">
+        <div>
+          <div class="muted small">已連線到</div>
+          <div class="peer-name" id="peerCode">—</div>
+        </div>
+        <span id="pathBadge" class="badge">偵測路徑中…</span>
+        <button id="disconnectBtn" class="ghost">中斷</button>
+      </div>
+
+      <label id="dropZone" class="drop">
+        <input type="file" id="fileInput" multiple hidden>
+        <strong>點這裡選檔案</strong><span class="muted">或把檔案拖進來（可多選）</span>
+      </label>
+
+      <div class="row">
+        <form id="textForm" class="text-send">
+          <input id="textInput" placeholder="傳一段文字或網址" autocomplete="off">
+          <button type="submit">傳文字</button>
+        </form>
+        <div class="test-send">
+          <select id="testSize" aria-label="測試檔大小">
+            <option value="1">1 MB</option>
+            <option value="10" selected>10 MB</option>
+            <option value="50">50 MB</option>
+          </select>
+          <button id="testBtn" class="ghost" type="button">傳測試檔</button>
+        </div>
+      </div>
+
+      <ul id="items" class="items"></ul>
+    </section>
+
+    <!-- 連線診斷 -->
+    <section id="diag" class="card hidden">
+      <h2>連線診斷</h2>
+      <div class="stats">
+        <div class="stat"><span class="v" id="sPath">—</span><span class="k">連線路徑</span></div>
+        <div class="stat"><span class="v" id="sProto">—</span><span class="k">傳輸協定</span></div>
+        <div class="stat"><span class="v" id="sRtt">—</span><span class="k">往返延遲 RTT</span></div>
+        <div class="stat"><span class="v" id="sRate">—</span><span class="k">目前速度</span></div>
+        <div class="stat"><span class="v" id="sSetup">—</span><span class="k">建立連線耗時</span></div>
+        <div class="stat"><span class="v" id="sBytes">—</span><span class="k">累計傳輸量</span></div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart" aria-label="速度與延遲曲線"></canvas></div>
+      <p class="muted small" id="candDetail"></p>
+
+      <h3>傳輸紀錄</h3>
+      <div class="table-wrap">
+        <table id="logTable">
+          <thead><tr><th>時間</th><th>方向</th><th>內容</th><th>大小</th><th>耗時</th><th>平均速度</th><th>路徑</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <button id="csvBtn" class="ghost" type="button">下載實驗紀錄 CSV</button>
+    </section>
+  </main>
+
+  <footer class="foot muted small">
+    檔案經 WebRTC 點對點加密傳送，不存放在任何伺服器。開源套件：PeerJS · Chart.js · qrcode-generator（MIT）
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/chart.umd.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
