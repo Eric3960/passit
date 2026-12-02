@@ -107,3 +107,8 @@ th { color: var(--muted); font-weight: 600; }
 #joinInput::placeholder { letter-spacing: normal; font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif; }
 body.joining .pair-qr { display: none; }
 body.joining .pair-grid { grid-template-columns: 1fr; }
+
+.brand .logo { width: 28px; height: 28px; border-radius: 7px; }
+.top-actions { display: flex; align-items: center; gap: 14px; }
+.small-btn { padding: 7px 14px; font-size: .85rem; }
+.share-banner { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--amber-soft); color: #92400e; font-size: .92rem; font-weight: 600; }

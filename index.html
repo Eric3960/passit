@@ -6,14 +6,20 @@
   <title>隨手傳 PassIt｜免帳號跨網路傳檔</title>
   <meta name="description" content="手機掃 QR code 就能把檔案傳到電腦。不用安裝、不用登入，不同網路也能傳。">
   <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📨</text></svg>">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0D9488">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="logo">📨</span> 隨手傳 <small>PassIt</small></div>
-    <label class="relay-toggle" title="實驗用：強制所有流量經過 TURN 中繼伺服器">
-      <input type="checkbox" id="forceRelay"> 強制中繼
-    </label>
+    <div class="brand"><img class="logo" src="icons/icon-192.png" alt=""> 隨手傳 <small>PassIt</small></div>
+    <div class="top-actions">
+      <button id="installBtn" class="ghost small-btn hidden" type="button">安裝 App</button>
+      <label class="relay-toggle" title="實驗用：強制所有流量經過 TURN 中繼伺服器">
+        <input type="checkbox" id="forceRelay"> 強制中繼
+      </label>
+    </div>
   </header>
 
   <main>
@@ -36,6 +42,7 @@
             <button type="submit">連線</button>
           </form>
           <p id="pairStatus" class="status">正在連上配對伺服器…</p>
+          <p id="shareBanner" class="share-banner hidden"></p>
         </div>
       </div>
     </section>
@@ -90,6 +97,7 @@
         <figure><figcaption>往返延遲 RTT（ms）</figcaption><div class="chart-wrap"><canvas id="chartRtt" aria-label="往返延遲曲線"></canvas></div></figure>
       </div>
       <p class="muted small" id="candDetail"></p>
+      <p class="muted small">傳送緩衝上限：<b id="sBuf">—</b>　<span id="sBufMode"></span></p>
 
       <h3>傳輸紀錄</h3>
       <div class="table-wrap">

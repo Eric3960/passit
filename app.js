@@ -9,19 +9,23 @@
   const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // 去掉易混淆的 i l o 0 1
   const STUN_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   const CONNECT_TIMEOUT = 20000;
-  const HIGH_WATER = 4 * 1024 * 1024; // DataChannel 緩衝上限，超過就等它消化（背壓控制）
-  const LOW_WATER = 1 * 1024 * 1024;
+  // 傳送緩衝（背壓控制）：bufferedAmount 超過上限就暫停送出，降到下限再繼續。
+  // fixed：固定 4 MB／1 MB（第一版）；bdp（預設）：依頻寬延遲乘積自動調整，避免多送的資料只是在佇列排隊。
+  const FIXED_HIGH = 4 * 1024 * 1024, FIXED_LOW = 1 * 1024 * 1024;
+  const BDP_MULT = 4, BDP_FLOOR = 256 * 1024, BDP_CEIL = 4 * 1024 * 1024;
 
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const forceRelay = params.get("relay") === "1";
+  const bufMode = params.get("buf") === "fixed" ? "fixed" : "bdp";
   const targetCode = (params.get("to") || "").toLowerCase().trim();
 
   const state = {
     peer: null, code: "", conn: null, pc: null, dc: null,
     connectStart: 0, iceServers: STUN_SERVERS, hasTurn: false, connectTimer: null, setupMs: null, path: "—", pathKind: "",
     lastBytes: 0, lastTs: 0, totalBytes: 0,
-    sendQueue: [], sending: false, incoming: null, pendingAcks: new Map(),
+    highWater: bufMode === "fixed" ? FIXED_HIGH : BDP_FLOOR, minRtt: null, rateEwma: 0,
+    pendingShare: null, sendQueue: [], sending: false, incoming: null, pendingAcks: new Map(),
     logs: [], samples: [], iceEvents: [], statsTimer: null, chart: null, pageStart: performance.now(),
   };
 
@@ -122,7 +126,8 @@
       state.loggedPath = "";
       state.dc = conn.dataChannel;
       state.dc.binaryType = "arraybuffer";
-      state.dc.bufferedAmountLowThreshold = LOW_WATER;
+      state.minRtt = null; state.rateEwma = 0;
+      setHighWater(bufMode === "fixed" ? FIXED_HIGH : BDP_FLOOR);
       state.pc = conn.peerConnection;
       state.pc.addEventListener("iceconnectionstatechange", () => {
         state.iceEvents.push({ t: clock(), e: `ICE 狀態：${state.pc.iceConnectionState}` });
@@ -134,6 +139,7 @@
       $("diag").classList.remove("hidden");
       state.lastBytes = 0; state.lastTs = now(); state.totalBytes = 0;
       initChart();
+      flushShared();
       clearInterval(state.statsTimer);
       state.statsTimer = setInterval(pollStats, 1000);
       pollStats();
@@ -191,7 +197,10 @@
     $("sBytes").textContent = fmtBytes(bytes);
     $("candDetail").textContent = `本機候選：${lt || "?"}（${local.networkType || local.protocol || ""}）　對方候選：${rt || "?"}　${forceRelay ? "｜已開啟強制中繼" : ""}`;
 
-    state.samples.push({ time: clock(), path, cand: `${lt || "?"}/${rt || "?"}`, rttMs: rtt != null ? +rtt.toFixed(1) : "", mbps: +rate.toFixed(3), bytes });
+    updateBdp(rate, rtt);
+    const queued = state.dc ? state.dc.bufferedAmount : 0;
+    $("sBuf").textContent = `${Math.round(state.highWater / 1024)} KB`;
+    state.samples.push({ time: clock(), path, cand: `${lt || "?"}/${rt || "?"}`, rttMs: rtt != null ? +rtt.toFixed(1) : "", mbps: +rate.toFixed(3), bytes, bufKb: Math.round(state.highWater / 1024), queuedKb: Math.round(queued / 1024) });
     pushChart(rate, rtt);
   }
 
@@ -226,9 +235,24 @@
   /* ---------- 傳送 ---------- */
   function sendJSON(obj) { state.dc && state.dc.readyState === "open" && state.dc.send(JSON.stringify(obj)); }
 
+  function setHighWater(high) {
+    state.highWater = high;
+    if (state.dc) state.dc.bufferedAmountLowThreshold = bufMode === "fixed" ? FIXED_LOW : Math.floor(high / 4);
+  }
+
+  // BDP ≈ 頻寬 × 最小 RTT（講義 03 p142）；緩衝上限取 BDP 的數倍，並限制在 256 KB～4 MB
+  function updateBdp(rateMbps, rttMs) {
+    if (bufMode === "fixed") return;
+    if (rttMs != null && rttMs > 0) state.minRtt = state.minRtt == null ? rttMs : Math.min(state.minRtt, rttMs);
+    if (rateMbps > 0.5) state.rateEwma = state.rateEwma ? state.rateEwma * 0.7 + rateMbps * 0.3 : rateMbps;
+    if (!state.rateEwma || state.minRtt == null) return;
+    const bdp = (state.rateEwma * 1e6 / 8) * (state.minRtt / 1000);
+    setHighWater(Math.round(Math.min(BDP_CEIL, Math.max(BDP_FLOOR, bdp * BDP_MULT))));
+  }
+
   function waitDrain() {
     return new Promise((resolve) => {
-      if (!state.dc || state.dc.bufferedAmount < HIGH_WATER) return resolve();
+      if (!state.dc || state.dc.bufferedAmount < state.highWater) return resolve();
       const h = () => { state.dc && state.dc.removeEventListener("bufferedamountlow", h); resolve(); };
       state.dc.addEventListener("bufferedamountlow", h);
     });
@@ -359,7 +383,7 @@
   }
 
   function addLog({ dir, what, size, ms, path }) {
-    const row = { time: clock(), dir, what, size, ms: ms == null ? "" : Math.round(ms), mbps: ms ? +fmtMbps(size, ms).toFixed(2) : "", path, relayForced: forceRelay };
+    const row = { time: clock(), dir, what, size, ms: ms == null ? "" : Math.round(ms), mbps: ms ? +fmtMbps(size, ms).toFixed(2) : "", path, relayForced: forceRelay, bufMode };
     state.logs.push(row);
     const tr = document.createElement("tr");
     [row.time, dir, what, fmtBytes(size), ms ? `${(ms / 1000).toFixed(2)} s` : "—", ms ? `${row.mbps} Mbps` : "—", path].forEach((v) => {
@@ -370,10 +394,10 @@
 
   function downloadCSV() {
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [`# 隨手傳 PassIt 實驗紀錄　匯出時間 ${new Date().toLocaleString("zh-TW", { hour12: false })}　${navigator.userAgent}`, "", "# 傳輸紀錄", "time,direction,item,bytes,ms,mbps,path,forced_relay"];
-    state.logs.forEach((r) => lines.push([r.time, r.dir, r.what, r.size, r.ms, r.mbps, r.path, r.relayForced].map(q).join(",")));
-    lines.push("", "# 每秒取樣", "time,path,candidates(local/remote),rtt_ms,mbps,total_bytes");
-    state.samples.forEach((s) => lines.push([s.time, s.path, s.cand, s.rttMs, s.mbps, s.bytes].map(q).join(",")));
+    const lines = [`# 隨手傳 PassIt 實驗紀錄　匯出時間 ${new Date().toLocaleString("zh-TW", { hour12: false })}　${navigator.userAgent}`, "", "# 傳輸紀錄", "time,direction,item,bytes,ms,mbps,path,forced_relay,buffer_mode"];
+    state.logs.forEach((r) => lines.push([r.time, r.dir, r.what, r.size, r.ms, r.mbps, r.path, r.relayForced, r.bufMode].map(q).join(",")));
+    lines.push("", "# 每秒取樣", "time,path,candidates(local/remote),rtt_ms,mbps,total_bytes,buffer_limit_kb,queued_kb");
+    state.samples.forEach((s) => lines.push([s.time, s.path, s.cand, s.rttMs, s.mbps, s.bytes, s.bufKb, s.queuedKb].map(q).join(",")));
     lines.push("", "# 事件", "time,event");
     state.iceEvents.forEach((e) => lines.push([e.t, e.e].map(q).join(",")));
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv" });
@@ -385,6 +409,7 @@
 
   /* ---------- 事件綁定 ---------- */
   if (targetCode) document.body.classList.add("joining");
+  $("sBufMode").textContent = bufMode === "fixed" ? "（固定 4 MB，對照組）" : "（依 BDP 自動調整：頻寬 × 最小 RTT × 4，範圍 256 KB～4 MB）";
   $("forceRelay").checked = forceRelay;
   $("forceRelay").addEventListener("change", (e) => {
     const u = new URL(location.href);
@@ -406,5 +431,48 @@
   // 給自動化測試讀取狀態用
   window.__passit = state;
 
+  /* ---------- PWA：安裝與「分享到隨手傳」 ---------- */
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  let installEvt = null;
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("installBtn").classList.remove("hidden"); });
+  $("installBtn").addEventListener("click", async () => {
+    if (!installEvt) return;
+    installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("installBtn").classList.add("hidden");
+  });
+  window.addEventListener("appinstalled", () => $("installBtn").classList.add("hidden"));
+
+  // 從 Android 分享選單進來：讀出 Service Worker 暫存的檔案，連線後自動送出
+  async function loadShared() {
+    if (params.get("shared") !== "1" || !("caches" in window)) return;
+    history.replaceState(null, "", location.pathname);
+    try {
+      const cache = await caches.open("passit-share");
+      const metaRes = await cache.match("./shared/meta");
+      if (!metaRes) return;
+      const meta = await metaRes.json();
+      const files = [];
+      for (let i = 0; i < meta.files.length; i++) {
+        const res = await cache.match(`./shared/${i}`);
+        if (res) files.push(new File([await res.blob()], meta.files[i].name, { type: meta.files[i].type }));
+      }
+      state.pendingShare = { files, text: meta.text || "" };
+      for (const key of await cache.keys()) await cache.delete(key);
+      const parts = [];
+      if (files.length) parts.push(`${files.length} 個檔案`);
+      if (state.pendingShare.text) parts.push("一段文字");
+      const b = $("shareBanner");
+      b.textContent = `已準備好要分享的${parts.join("和")}。輸入電腦上的 6 碼代碼連線後，會自動送出。`;
+      b.classList.remove("hidden");
+    } catch (_) { /* 讀取失敗就當作沒有分享內容 */ }
+  }
+  function flushShared() {
+    const p = state.pendingShare; if (!p) return;
+    state.pendingShare = null;
+    $("shareBanner").classList.add("hidden");
+    if (p.text) sendText(p.text);
+    if (p.files.length) enqueueFiles(p.files);
+  }
+
+  loadShared();
   loadIceServers().then(createPeer);
 })();
